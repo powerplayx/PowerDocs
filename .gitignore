@@ -1,0 +1,10 @@
+/.env
+/storage/logs/*
+/storage/mail/*
+/storage/sessions/*
+/storage/backups/*
+!/storage/logs/.gitkeep
+!/storage/mail/.gitkeep
+!/storage/sessions/.gitkeep
+/public/uploads/logos/*
+!/public/uploads/logos/.gitkeep
