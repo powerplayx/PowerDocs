@@ -253,17 +253,18 @@ final class DocumentService
     public static function nextNumber(int $companyId, string $type, string $issueDate, array $company): string
     {
         $year = (int) substr($issueDate, 0, 4);
+        $month = max(1, min(12, (int) substr($issueDate, 5, 2)));
         $pdo = db();
 
         $stmt = $pdo->prepare(
-            'INSERT INTO document_sequences (company_id, type, year, last_number)
-             VALUES (?, ?, ?, 1)
+            'INSERT INTO document_sequences (company_id, type, year, month, last_number)
+             VALUES (?, ?, ?, ?, 1)
              ON DUPLICATE KEY UPDATE last_number = last_number + 1'
         );
-        $stmt->execute([$companyId, $type, $year]);
+        $stmt->execute([$companyId, $type, $year, $month]);
 
-        $stmt = $pdo->prepare('SELECT last_number FROM document_sequences WHERE company_id = ? AND type = ? AND year = ?');
-        $stmt->execute([$companyId, $type, $year]);
+        $stmt = $pdo->prepare('SELECT last_number FROM document_sequences WHERE company_id = ? AND type = ? AND year = ? AND month = ?');
+        $stmt->execute([$companyId, $type, $year, $month]);
         $next = (int) $stmt->fetchColumn();
 
         $prefixKey = $type . '_prefix';
@@ -272,7 +273,7 @@ final class DocumentService
             $prefix = strtoupper(substr($type, 0, 3));
         }
 
-        return $prefix . '-' . $year . '-' . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+        return $prefix . '-' . $year . '-' . str_pad((string) $month, 2, '0', STR_PAD_LEFT) . '-' . str_pad((string) $next, 3, '0', STR_PAD_LEFT);
     }
 
     public static function create(array $data, int $companyId, int $userId, array $company): int

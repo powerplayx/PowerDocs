@@ -84,8 +84,9 @@ CREATE TABLE IF NOT EXISTS document_sequences (
     company_id BIGINT UNSIGNED NOT NULL,
     type ENUM('quotation','invoice','receipt') NOT NULL,
     year SMALLINT UNSIGNED NOT NULL,
+    month TINYINT UNSIGNED NOT NULL DEFAULT 0,
     last_number INT UNSIGNED NOT NULL DEFAULT 0,
-    PRIMARY KEY (company_id, type, year),
+    PRIMARY KEY (company_id, type, year, month),
     CONSTRAINT fk_sequences_company FOREIGN KEY (company_id) REFERENCES companies (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

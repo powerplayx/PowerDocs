@@ -78,6 +78,46 @@ try {
         fwrite(STDOUT, "Upgrade: existing team members became Officers; Administrator and Read-only user roles are now available.\n");
     }
 
+    // Monthly document numbering: keep a separate running counter per company,
+    // document type and month. Existing yearly counters are converted into
+    // monthly buckets from the issue dates of the documents already stored.
+    $columnStmt->execute([$database, 'document_sequences', 'month']);
+    if ($columnStmt->fetchColumn() === false) {
+        $pdo->exec('ALTER TABLE document_sequences ADD COLUMN month TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER year');
+        fwrite(STDOUT, "Upgrade: added document_sequences.month for monthly numbering.\n");
+    }
+
+    $primaryKeyStmt = $pdo->prepare(
+        "SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX SEPARATOR ',')
+         FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'document_sequences' AND INDEX_NAME = 'PRIMARY'"
+    );
+    $primaryKeyStmt->execute([$database]);
+    $sequencePrimaryKey = (string) $primaryKeyStmt->fetchColumn();
+    if ($sequencePrimaryKey !== 'company_id,type,year,month') {
+        // The foreign key on company_id needs an index while the old primary
+        // key is dropped, so install the replacement unique key first.
+        $uniqueKeyStmt = $pdo->prepare(
+            "SELECT COUNT(*) FROM information_schema.STATISTICS
+             WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'document_sequences' AND INDEX_NAME = 'uniq_sequences_period'"
+        );
+        $uniqueKeyStmt->execute([$database]);
+        if ((int) $uniqueKeyStmt->fetchColumn() === 0) {
+            $pdo->exec('ALTER TABLE document_sequences ADD UNIQUE KEY uniq_sequences_period (company_id, type, year, month)');
+        }
+        $pdo->exec('ALTER TABLE document_sequences DROP PRIMARY KEY, ADD PRIMARY KEY (company_id, type, year, month)');
+        $pdo->exec('ALTER TABLE document_sequences DROP INDEX uniq_sequences_period');
+        fwrite(STDOUT, "Upgrade: document sequences are now keyed by company, type, year and month.\n");
+    }
+
+    $pdo->exec(
+        'INSERT INTO document_sequences (company_id, type, year, month, last_number)
+         SELECT company_id, type, YEAR(issue_date), MONTH(issue_date), COUNT(*)
+         FROM documents
+         GROUP BY company_id, type, YEAR(issue_date), MONTH(issue_date)
+         ON DUPLICATE KEY UPDATE last_number = GREATEST(last_number, VALUES(last_number))'
+    );
+
     $tables = $pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
     fwrite(STDOUT, "Database `{$database}` is ready. Applied {$count} schema statements.\n");
     fwrite(STDOUT, 'Tables: ' . implode(', ', $tables) . "\n");

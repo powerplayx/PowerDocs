@@ -6,7 +6,7 @@ The app is running locally at **http://localhost/powerdocs/**.
 
 **Demo login:** `demo@powerdocs.local` / `PowerDocs!2026` — this signup account is the **Company Registered** owner of **Demo Company**, **Northwind Studio** and **Northwind Labs**. A fresh demo login opens **Demo Company**, which contains examples of every document type and a team covering every company role.
 
-**Current version:** **0.41** (build 1) — version rule `0.4 + build / 100`.
+**Current version:** **0.42** (build 2) — version rule `0.4 + build / 100`.
 
 ![PowerDocs dashboard — Demo Company](docs/screenshots/dashboard.png)
 
@@ -139,15 +139,15 @@ The database contains a ready-to-explore demo created by `database/seed_demo.php
 Demo Company is the first company created by the seed, so a fresh `demo@powerdocs.local` login opens it. It has one **Example Customer** and **7 example documents covering every document type**:
 
 - **Quotations (3)**
-  - `QUO-…-0001` — *Monthly consulting retainer*, **Accepted**, converted into the first invoice below.
-  - `QUO-…-0002` — *Discovery workshop + Homepage design*, **Sent** and awaiting a decision (includes a $50 discount and 10% tax).
-  - `QUO-…-0003` — *Social media retainer*, **Draft** and still editable.
+  - `QUO-YYYY-MM-001` — *Monthly consulting retainer*, **Accepted**, converted into the first invoice below.
+  - `QUO-YYYY-MM-002` — *Discovery workshop + Homepage design*, **Sent** and awaiting a decision (includes a $50 discount and 10% tax).
+  - `QUO-YYYY-MM-003` — *Social media retainer*, **Draft** and still editable.
 - **Invoices (2)**
-  - `INV-…-0001` — *Monthly consulting retainer*, **Paid** in full; its payment automatically issued `REC-…-0001`.
-  - `INV-…-0002` — *Annual support plan*, **Sent** and deliberately overdue (unpaid), showing the Overdue state and outstanding balance.
+  - `INV-YYYY-MM-001` — *Monthly consulting retainer*, **Paid** in full; its payment automatically issued `REC-YYYY-MM-001`.
+  - `INV-YYYY-MM-002` — *Annual support plan*, **Sent** and deliberately overdue (unpaid), showing the Overdue state and outstanding balance.
 - **Receipts (2)**
-  - `REC-…-0001` — **Issued** automatically from the paid invoice, with bank-transfer details.
-  - `REC-…-0002` — **Issued** manual receipt for a $600 project deposit paid by credit card.
+  - `REC-YYYY-MM-001` — **Issued** automatically from the paid invoice, with bank-transfer details.
+  - `REC-YYYY-MM-002` — **Issued** manual receipt for a $600 project deposit paid by credit card.
 
 The team for Demo Company contains one account for each company role, so the permission differences can be tried immediately.
 
@@ -210,10 +210,22 @@ The verification code TTL, attempt limit and resend cooldown live in [`app/confi
 7. **Print / PDF** opens a clean print view. Use the browser's print dialog and “Save as PDF”.
 8. **Share** creates a read-only public link under `/share/{token}`. Copy it from the document page; regenerate or revoke it whenever you need. Read-only users cannot create or revoke share links.
 9. **Build the team** in *Company settings → Team access* as the Company Registered account: enter the person's verified PowerDocs email and pick **Administrator**, **Officer** or **Read-only user**.
-10. **Switch companies** from the top-bar company menu or create another company with **Add a company**. Each company's numbers start again at `0001` for the year, and its data is not visible from other companies.
+10. **Switch companies** from the top-bar company menu or create another company with **Add a company**. Each company's numbers start again at `001` for each month and document type, and its data is not visible from other companies.
 11. **Platform Administrator:** sign in with a user whose `is_admin` flag is set (demo: `admin@powerdocs.local`) to open **All company documents**, filter by company/type/search, and open or print any document read-only.
 
 New documents use the company's base currency. Changing it later affects new documents and dashboard totals; existing documents keep the currency they were created with.
+
+## Document numbers
+
+Numbers are assigned automatically when a document is created:
+
+```text
+PREFIX-YYYY-MM-NNN
+```
+
+`PREFIX` comes from the company settings for that document type (`QUO`, `INV`, `REC` by default). `NNN` is the running number for the company, document type and issue month: it is zero-padded to three digits and resets to `001` at the start of every month. For example, `INV-2026-12-001`, `INV-2026-12-002`, then `INV-2027-01-001` in January. Receipts use the payment date to choose their month, while converted invoices use the conversion date. Existing documents always keep the number they were issued with.
+
+When upgrading an existing database, run `database/migrate.php`. It adds the month key, derives monthly counters from the documents already stored, and leaves every stored document number unchanged. Existing local demo data seeded before this change keeps its old yearly numbers; running `database/seed_demo.php --reset` rebuilds the showcase with the new format.
 
 ## Language and theme
 
@@ -244,7 +256,7 @@ The build counter lives in [`version.json`](version.json):
 
 The displayed and released version is `base + build / 100`, formatted to two decimals. Build 1 is **0.41**, build 2 is 0.42, build 10 is 0.50 and build 60 is 1.00. `app/config.php` reads the file at runtime and exposes the result through `config('app.version')`, `config('app.build')`, `app_version()` and `app_build()`; the version is shown in the landing footer, auth footer and workspace sidebar.
 
-To bump a release, increment `build` in `version.json`, run both test suites, commit the change, tag `v<version>` and create the matching GitHub release. The initial public release is **v0.41** (build 1).
+To bump a release, increment `build` in `version.json`, run both test suites, commit the change, tag `v<version>` and create the matching GitHub release. The initial public release was **v0.41** (build 1); the current release is **v0.42** (build 2).
 
 ## Fresh installation / moving to another machine
 
@@ -321,7 +333,7 @@ public/
   uploads/logos/         uploaded company logos (script execution denied)
 docs/screenshots/        UI captures from headless Edge
 version.json             build counter (version = 0.4 + build / 100)
-tests/smoke.php          end-to-end HTTP and role/permission test (141 checks)
+tests/smoke.php          end-to-end HTTP, role/permission and monthly numbering test (143 checks)
 tests/preferences.php    language/theme cookies, switching, persistence, version and CSRF test (41 checks)
 storage/                 logs, mail logs, sessions, httpd.conf backup
 ```
@@ -340,11 +352,11 @@ and a language/theme preference test:
 C:\xampp\php\php.exe C:\Works\PowerDocs\tests\preferences.php http://localhost/powerdocs
 ```
 
-The smoke test currently performs **141 checks, 0 failures** and covers:
+The smoke test currently performs **143 checks, 0 failures** and covers:
 
 - Signup, verification email log writing, hashed codes, wrong-code rejection, attempt handling, successful verification and Company Registered first-company creation
 - Customer creation, company scoping, settings updates (profile, prefixes, tax rate, due days, bank details, footer), logo upload/removal, and team add/remove for Administrator, Officer and Read-only user
-- Quotation creation, automatic numbering, server-side totals, conversion to invoice, linked documents and edit guards
+- Quotation creation, automatic monthly numbering (`PREFIX-YYYY-MM-NNN`), month-boundary reset and increment checks, server-side totals, conversion to invoice, linked documents and edit guards
 - Partial payment → receipt 1 → partially paid invoice → final payment → receipt 2 → paid invoice; overpayment rejection
 - Public link creation, read-only public rendering, revocation and 404 afterwards
 - Multi-company creation, tenant isolation (documents and customers return 404 across companies), switching back
@@ -362,7 +374,7 @@ The preference test uses the seeded demo owner and an existing public share link
 - Rejection of a preference change without a CSRF token (`419`, translated error page) and that rejected requests leave preferences unchanged
 - Workspace theme switching, preferences surviving sign-out, and public share/print pages staying **light** while keeping the Thai language
 
-Last complete run against the Apache alias: **141 smoke checks and 41 preference checks (182 total), 0 failures**, PHP error log empty.
+Last complete run against the Apache alias: **143 smoke checks and 41 preference checks (184 total), 0 failures**, PHP error log empty.
 
 Also verified during development:
 

@@ -270,6 +270,7 @@ try {
     check((int) $stmt->fetchColumn() === 1, 'Customer is scoped to the company');
 
     // 6. Quotation -----------------------------------------------------------
+    $documentPeriod = date('Y-m');
     $quoteForm = http_request('GET', $base . '/documents/create?type=quotation');
     check($quoteForm['status'] === 200 && str_contains($quoteForm['body'], 'New quotation'), 'Quotation form renders');
     $quotePayload = [
@@ -291,9 +292,9 @@ try {
     $quoteSaved = post_form('/documents', $quotePayload, $quoteForm['body']);
     need($quoteSaved['status'] === 200 && preg_match('#/documents/\d+$#', $quoteSaved['url']) === 1, 'Quotation is created and redirected to its page', 'status=' . $quoteSaved['status'] . ' url=' . $quoteSaved['url']);
     $quoteId = document_path_id($quoteSaved['url']);
-    preg_match('/(QUO-\d{4}-\d{4})/', $quoteSaved['body'], $quoteNumberMatch);
+    preg_match('/(QUO-\d{4}-\d{2}-\d{3})/', $quoteSaved['body'], $quoteNumberMatch);
     $quoteNumber = $quoteNumberMatch[1] ?? '';
-    check((bool) preg_match('/^QUO-\d{4}-0001$/', $quoteNumber), 'Quotation gets an automatic company/year sequence number', $quoteNumber);
+    check((bool) preg_match('/^QUO-' . preg_quote($documentPeriod, '/') . '-001$/', $quoteNumber), 'Quotation gets an automatic company/month sequence number', $quoteNumber);
     check(str_contains($quoteSaved['body'], 'Brand identity design') && str_contains($quoteSaved['body'], 'Landing page'), 'Quotation line items are displayed');
     check(str_contains($quoteSaved['body'], '1,300.00'), 'Server calculates subtotal, tax and discount (total $1,300.00)');
     $stmt = $pdo->prepare('SELECT status, subtotal, tax_total, discount, total, currency FROM documents WHERE id = ?');
@@ -305,9 +306,9 @@ try {
     $convert = post_form('/documents/' . $quoteId . '/convert', [], $quoteSaved['body']);
     need($convert['status'] === 200 && preg_match('#/documents/\d+$#', $convert['url']) === 1 && document_path_id($convert['url']) !== $quoteId, 'Quotation converts to a new invoice', 'url=' . $convert['url']);
     $invoiceId = document_path_id($convert['url']);
-    preg_match('/(INV-\d{4}-\d{4})/', $convert['body'], $invoiceNumberMatch);
+    preg_match('/(INV-\d{4}-\d{2}-\d{3})/', $convert['body'], $invoiceNumberMatch);
     $invoiceNumber = $invoiceNumberMatch[1] ?? '';
-    check((bool) preg_match('/^INV-\d{4}-0001$/', $invoiceNumber), 'Converted invoice gets its own automatic number', $invoiceNumber);
+    check((bool) preg_match('/^INV-' . preg_quote($documentPeriod, '/') . '-001$/', $invoiceNumber), 'Converted invoice gets its own automatic monthly number', $invoiceNumber);
     check(str_contains($convert['body'], $quoteNumber) && str_contains($convert['body'], 'Created from'), 'Invoice links back to its source quotation');
     check(str_contains($convert['body'], '1,300.00') && str_contains($convert['body'], 'Landing page'), 'Invoice copies line items and totals from the quotation');
     check((int) $pdo->query('SELECT COUNT(*) FROM document_items WHERE document_id = ' . $invoiceId)->fetchColumn() === 2, 'Converted invoice has both copied line items');
@@ -346,9 +347,9 @@ try {
     ], $invoiceSaved['body']);
     need($partial['status'] === 200 && preg_match('#/documents/\d+$#', $partial['url']) === 1 && document_path_id($partial['url']) !== $invoiceId, 'Partial payment redirects to its new receipt', 'url=' . $partial['url']);
     $receipt1Id = document_path_id($partial['url']);
-    preg_match('/(REC-\d{4}-\d{4})/', $partial['body'], $receipt1NumberMatch);
+    preg_match('/(REC-\d{4}-\d{2}-\d{3})/', $partial['body'], $receipt1NumberMatch);
     $receipt1Number = $receipt1NumberMatch[1] ?? '';
-    check((bool) preg_match('/^REC-\d{4}-0001$/', $receipt1Number), 'First receipt gets an automatic receipt number', $receipt1Number);
+    check((bool) preg_match('/^REC-' . preg_quote($documentPeriod, '/') . '-001$/', $receipt1Number), 'First receipt gets an automatic monthly receipt number', $receipt1Number);
     check(str_contains($partial['body'], 'Payment received against ' . $invoiceNumber), 'Receipt line item references the invoice');
     check(str_contains($partial['body'], 'Bank transfer') && str_contains($partial['body'], 'TXN-001'), 'Receipt captures payment method, reference and note');
     $stmt = $pdo->prepare('SELECT type, status, source_document_id, total, issue_date FROM documents WHERE id = ?');
@@ -371,9 +372,9 @@ try {
     ], $invoicePartial['body']);
     need($remaining['status'] === 200 && preg_match('#/documents/\d+$#', $remaining['url']) === 1, 'Remaining balance redirects to a second receipt', 'url=' . $remaining['url']);
     $receipt2Id = document_path_id($remaining['url']);
-    preg_match('/(REC-\d{4}-\d{4})/', $remaining['body'], $receipt2NumberMatch);
+    preg_match('/(REC-\d{4}-\d{2}-\d{3})/', $remaining['body'], $receipt2NumberMatch);
     $receipt2Number = $receipt2NumberMatch[1] ?? '';
-    check((bool) preg_match('/^REC-\d{4}-0002$/', $receipt2Number), 'Second receipt increments the receipt sequence', $receipt2Number);
+    check((bool) preg_match('/^REC-' . preg_quote($documentPeriod, '/') . '-002$/', $receipt2Number), 'Second receipt increments the monthly receipt sequence', $receipt2Number);
     check(str_contains($remaining['body'], 'Credit card') && str_contains($remaining['body'], '800.00'), 'Second receipt shows its own amount and method');
 
     $invoicePaid = http_request('GET', $base . '/documents/' . $invoiceId);
@@ -730,6 +731,30 @@ try {
     check($adminTryShare['status'] === 200 && $stmt->fetchColumn() === null, 'Platform Administrator cannot create share links on company documents');
     $cookieFile = $ownerJar;
     check(http_request('GET', $base . '/admin/documents')['status'] === 403, 'Company Registered account remains blocked from the admin area after switching sessions');
+
+    // 17. Monthly numbering: a previous month starts at 001 while the existing
+    // current-month quotation continues at 002.
+    $monthPeriod = substr($quoteNumber, 4, 7);
+    $previousMonthPeriod = (new DateTimeImmutable($monthPeriod . '-01'))->modify('-1 month')->format('Y-m');
+    $monthForm = http_request('GET', $base . '/documents/create?type=quotation');
+    $previousQuotePayload = $quotePayload;
+    $previousQuotePayload['issue_date'] = $previousMonthPeriod . '-15';
+    $previousQuotePayload['due_date'] = add_days($previousQuotePayload['issue_date'], 14);
+    $previousQuotePayload['reference'] = 'SMOKE-Q-PREV';
+    $previousQuoteSaved = post_form('/documents', $previousQuotePayload, $monthForm['body']);
+    preg_match('/(SQT-\d{4}-\d{2}-\d{3})/', $previousQuoteSaved['body'], $previousQuoteNumberMatch);
+    $previousQuoteNumber = $previousQuoteNumberMatch[1] ?? '';
+    check($previousQuoteNumber === 'SQT-' . $previousMonthPeriod . '-001', 'A previous month starts its own sequence at 001', $previousQuoteNumber);
+
+    $currentMonthForm = http_request('GET', $base . '/documents/create?type=quotation');
+    $currentQuotePayload = $quotePayload;
+    $currentQuotePayload['issue_date'] = $monthPeriod . '-15';
+    $currentQuotePayload['due_date'] = add_days($currentQuotePayload['issue_date'], 14);
+    $currentQuotePayload['reference'] = 'SMOKE-Q-MONTH';
+    $currentQuoteSaved = post_form('/documents', $currentQuotePayload, $currentMonthForm['body']);
+    preg_match('/(SQT-\d{4}-\d{2}-\d{3})/', $currentQuoteSaved['body'], $currentQuoteNumberMatch);
+    $currentQuoteNumber = $currentQuoteNumberMatch[1] ?? '';
+    check($currentQuoteNumber === 'SQT-' . $monthPeriod . '-002', 'The current month continues its own sequence at 002', $currentQuoteNumber);
 } catch (Throwable $e) {
     $failures[] = 'Exception: ' . $e->getMessage();
     fwrite(STDERR, "\nTEST EXCEPTION: " . $e->getMessage() . "\n");
